@@ -1,4 +1,4 @@
-param([string]$ToolsDir="",[string]$Python="python",[switch]$SkipInstaller)
+param([string]$ToolsDir="",[string]$Python="python",[switch]$SkipInstaller,[string]$IsccPath="")
 $ErrorActionPreference="Stop"
 $Root=Split-Path $PSScriptRoot -Parent
 Set-Location $Root
@@ -26,12 +26,7 @@ New-Item -ItemType Directory -Force build-work | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
 & $Py -m pip freeze | Out-File -Encoding utf8 build-output/StreamKeep-YT/build-dependencies.txt
 if (-not $SkipInstaller) {
-    $Iscc=Get-Command ISCC.exe -ErrorAction SilentlyContinue
-    if ($Iscc) { $Compiler=$Iscc.Source }
-    else { $Compiler=Join-Path ([Environment]::GetEnvironmentVariable("ProgramFiles(x86)")) "Inno Setup 6\ISCC.exe" }
-    if (-not (Test-Path $Compiler)) { throw "Install Inno Setup 6 or use -SkipInstaller." }
-    & $Compiler desktop/installer.iss
-    if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+    & (Join-Path $PSScriptRoot "build-installer.ps1") -IsccPath $IsccPath
 }
 Write-Host "Built: build-output\StreamKeep-YT\StreamKeep-YT.exe"
 if (-not $SkipInstaller) { Write-Host "Installer: out\StreamKeep-YT-0.1.0-Setup.exe" }
