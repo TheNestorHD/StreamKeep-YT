@@ -13,6 +13,7 @@ import time
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 import psutil
+from capture_gate import CaptureGate
 
 VERSION = "0.1.0"
 DATA = Path(os.getenv("LOCALAPPDATA", str(Path.home()))) / "StreamKeep-YT"
@@ -211,6 +212,7 @@ class Monitor:
         self.cfg=dict(cfg,channels=list(cfg["channels"]))
         self.emit=emit
         self.stop_event=threading.Event()
+        self.capture_gate=CaptureGate(self.cfg['channels'],self.stop_event)
         self.threads=[]
         self.notices=LiveNotices()
         self.root=Path(cfg["output"]).expanduser().resolve()
@@ -245,8 +247,11 @@ class Monitor:
         stop=self.stop_event
         while not stop.is_set():
             try:
+                if not self.capture_gate.begin_probe(url):
+                    break
                 self.status(url,"COMPROBANDO")
                 state,data=probe(url+"/live",stop)
+                self.capture_gate.end_probe(url,state)
                 if stop.is_set():
                     break
                 if state=="live":
@@ -260,13 +265,19 @@ class Monitor:
                         self.status(url,"DISCO BAJO","Directo detectado, pero falta espacio.")
                         stop.wait(30)
                         continue
-                    self.record(url,data)
+                    if not self.capture_gate.begin_capture(url):
+                        break
+                    try:
+                        self.record(url,data)
+                    finally:
+                        self.capture_gate.end_capture(url)
                 elif state=="offline":
                     self.status(url,"EN ESPERA","Sin directo activo")
                 else:
                     self.status(url,"REINTENTANDO",data)
                     self.note(url,data)
             except Exception as e:
+                self.capture_gate.end_probe(url,"error")
                 LOG.exception("Worker error")
                 self.status(url,"ERROR",str(e))
                 self.note(url,str(e))

@@ -28,3 +28,6 @@ Build runs syntax checks, offline unit tests, and real GUI startup smoke tests o
 
 ## Development
 See [ROADMAP.md](ROADMAP.md). The About tab credits Nirlicnick and checks stable releases manually; it never installs or restarts. Windows notifications use the existing system-tray backend and can be tested in Settings. They are deduplicated by channel/video during one monitoring session; Windows may suppress them according to its notification settings.
+
+### Update staging
+The About tab can prepare a newer stable release only when its exact installer asset, SHA-256 and byte size are available from GitHub. Preparation is a download and verification, never installation. Files are cached in `%LOCALAPPDATA%/StreamKeep-YT/updates`. The update shutdown gate and restore/notice contract are implemented for the next helper increment. The updater does not launch a setup or restart this preview. No recording, setting or archive is modified by preparing an update. Windows validation of hidden/minimized/maximized restoration and the future install-helper workflow remains required.

@@ -16,7 +16,8 @@ import customtkinter as ctk
 from PIL import Image,ImageDraw
 import pystray
 from engine import DATA,BASE,VERSION,Monitor,load_settings,write_json,read_json,normalize_channel
-from updates import check_latest, RELEASES
+from updates import check_latest, stage_installer, RELEASES
+from update_session import WindowSnapshot, read_result, acknowledge_result, mark_restored
 
 BG="#10131b"
 PANEL="#1a2230"
@@ -25,8 +26,13 @@ ACCENT="#4678d4"
 
 
 class App(ctk.CTk):
-    def __init__(self, smoke_dir=None):
+    def __init__(self, smoke_dir=None, update_result=None):
         super().__init__()
+        self.update_result=update_result
+        self.notice_showing=False
+        self.restore_snapshot=update_result.snapshot if update_result and not update_result.restored else None
+        if self.restore_snapshot and self.restore_snapshot.mode in ("tray","minimized"):
+            self.withdraw()
         ctk.set_appearance_mode("dark")
         self.title("StreamKeep YT")
         self.geometry("1060x720")
@@ -41,6 +47,8 @@ class App(ctk.CTk):
         self.closing=False
         self.tray=None
         self.update_pending=False
+        self.available_release=None
+        self.staged_version=None
         self.protocol("WM_DELETE_WINDOW",self.close_prompt)
         self.build()
         self.refresh_rows()
@@ -48,7 +56,10 @@ class App(ctk.CTk):
         self.after(200,self.tick)
         if smoke_dir is None:
             self.after(500,self.init_tray)
-            if self.cfg["autostart"] and self.cfg["channels"]:
+            if self.restore_snapshot:
+                self.restore_window(self.restore_snapshot)
+            auto_monitor=self.restore_snapshot.monitoring if self.restore_snapshot else self.cfg["autostart"]
+            if auto_monitor and self.cfg["channels"]:
                 self.after(900,self.start)
 
     def build(self):
@@ -77,6 +88,7 @@ class App(ctk.CTk):
         ctk.CTkButton(footer,text="Abrir carpeta",height=40,fg_color=PANEL,command=self.open_root).pack(side="right")
         ctk.CTkLabel(footer,text="v"+VERSION,text_color=MUTED).pack(side="right",padx=10)
         tabs=ctk.CTkTabview(self,fg_color=PANEL,segmented_button_selected_color=ACCENT)
+        self.main_tabs=tabs
         tabs.pack(fill="both",expand=True,padx=24)
         for name in ("Canales","Grabaciones","Configuración","Registro","Acerca de"):
             tabs.add(name)
@@ -143,6 +155,8 @@ class App(ctk.CTk):
         self.update_label.pack(anchor="w",padx=18,pady=(20,5))
         self.update_btn=ctk.CTkButton(about,text="Buscar actualizaciones",command=self.check_updates)
         self.update_btn.pack(anchor="w",padx=18,pady=4)
+        self.stage_btn=ctk.CTkButton(about,text="Preparar actualización",state="disabled",command=self.stage_update)
+        self.stage_btn.pack(anchor="w",padx=18,pady=4)
         ctk.CTkButton(about,text="Ver versiones publicadas",command=lambda:webbrowser.open(RELEASES),fg_color=PANEL).pack(anchor="w",padx=18,pady=4)
 
     def notify_windows(self,title,message):
@@ -159,6 +173,8 @@ class App(ctk.CTk):
         if self.update_pending:
             return
         self.update_pending=True
+        self.available_release=None
+        self.stage_btn.configure(state="disabled")
         self.update_btn.configure(state="disabled")
         self.update_label.configure(text="Buscando versiones estables…")
         def worker():
@@ -169,6 +185,74 @@ class App(ctk.CTk):
                 logging.exception("Update check failed")
                 self.events.put(("update_result",None,str(exc)))
         threading.Thread(target=worker,daemon=True).start()
+
+    def stage_update(self):
+        if self.update_pending or self.available_release is None:
+            return
+        release=self.available_release
+        self.update_pending=True
+        self.stage_btn.configure(state="disabled")
+        self.update_btn.configure(state="disabled")
+        self.update_label.configure(text="Descargando y verificando la actualización…")
+        def worker():
+            try:
+                path=stage_installer(release,VERSION,DATA/"updates")
+                self.events.put(("update_staged",release.version,str(path),None))
+            except Exception as exc:
+                logging.exception("Staging failed")
+                self.events.put(("update_staged",release.version,None,str(exc)))
+        threading.Thread(target=worker,daemon=True).start()
+
+    def snapshot_for_update(self):
+        # Capture immediately before a future safe shutdown, not at download time.
+        mode={"withdrawn":"tray","iconic":"minimized","zoomed":"maximized"}.get(self.state(),"normal")
+        return WindowSnapshot(mode, bool(self.monitor and self.monitor.running()),
+                              self.geometry(), self.main_tabs.get())
+
+    def restore_window(self,snapshot):
+        if snapshot.geometry:
+            self.geometry(snapshot.geometry)
+        if snapshot.tab in ("Canales","Grabaciones","Configuración","Registro","Acerca de"):
+            self.main_tabs.set(snapshot.tab)
+        if snapshot.mode=="tray":
+            self.withdraw()
+            self.after(3500,self.restore_tray_fallback)
+        elif snapshot.mode=="minimized":
+            self.iconify()
+        elif snapshot.mode=="maximized":
+            self.state("zoomed")
+        self.after(1500,self.complete_restore)
+
+    def restore_tray_fallback(self):
+        if self.state()=="withdrawn" and not (self.tray and self.tray.visible):
+            self.iconify()
+
+    def complete_restore(self):
+        if self.update_result and self.restore_snapshot:
+            try:
+                mark_restored(DATA/"update-result.json",self.update_result)
+            except OSError:
+                logging.exception("Could not persist restored state")
+            self.restore_snapshot=None
+
+    def maybe_show_update_notice(self):
+        result=self.update_result
+        if not result or self.notice_showing or self.closing or self.restore_snapshot:
+            return
+        if self.state() not in ("normal","zoomed") or not self.winfo_viewable():
+            return
+        self.notice_showing=True
+        try:
+            messagebox.showinfo("StreamKeep YT actualizado",
+                "StreamKeep YT se actualizó a la versión "+result.version+".\nTus ajustes y grabaciones se conservan.",
+                parent=self)
+            acknowledge_result(DATA/"update-result.json",result)
+            self.update_result=None
+        except OSError:
+            logging.exception("Could not acknowledge update")
+            self.update_result=None
+        finally:
+            self.notice_showing=False
 
     def refresh_rows(self):
         for w in self.channel_list.winfo_children():
@@ -383,10 +467,25 @@ class App(ctk.CTk):
                 elif result is None:
                     self.update_label.configure(text="Todavía no hay una versión estable publicada.")
                 elif result.available:
-                    extra=" · SHA-256 disponible" if result.digest else ""
-                    self.update_label.configure(text="Versión "+result.version+" disponible"+extra+". Instalación manual por ahora.")
+                    self.available_release=result
+                    if result.digest and result.asset_name and result.size:
+                        self.stage_btn.configure(state="normal")
+                        self.update_label.configure(text="Versión "+result.version+" disponible. Podés descargarla y verificarla sin interrumpir la grabación.")
+                    else:
+                        self.update_label.configure(text="Versión "+result.version+" disponible sin instalador verificable. Preparación desactivada.")
                 else:
                     self.update_label.configure(text="Tenés la última versión estable o una más reciente.")
+            elif item[0]=="update_staged":
+                self.update_pending=False
+                self.update_btn.configure(state="normal")
+                if item[3]:
+                    self.update_label.configure(text="No se pudo preparar la actualización.")
+                    self.log("Actualizaciones: "+item[3])
+                    self.stage_btn.configure(state="normal")
+                else:
+                    self.staged_version=item[1]
+                    self.update_label.configure(text="Versión "+item[1]+" descargada y verificada. No se instalará automáticamente en esta versión de desarrollo.")
+                    self.log("Instalador verificado: "+item[2])
             elif item[0]=="show":
                 self.deiconify()
                 self.lift()
@@ -409,6 +508,7 @@ class App(ctk.CTk):
             self.cards[2].configure(text=f"{shutil.disk_usage(self.cfg['output']).free/1024**3:.1f} GiB")
         except OSError:
             self.cards[2].configure(text="—")
+        self.maybe_show_update_notice()
         self.after(500,self.tick)
 
 
@@ -434,7 +534,8 @@ def main():
             root.destroy()
             return
     try:
-        App().mainloop()
+        result=read_result(DATA/"update-result.json",VERSION)
+        App(update_result=result).mainloop()
     except Exception:
         logging.exception("GUI failed")
         raise
@@ -469,6 +570,9 @@ def smoke_test(result_path):
                 app.notifications_check.select()
                 if not callable(app.state):
                     raise RuntimeError("Window state must remain callable")
+                snapshot=app.snapshot_for_update()
+                if snapshot.mode!="normal" or snapshot.monitoring:
+                    raise RuntimeError("Unexpected smoke-test window snapshot")
                 app.log("Smoke test")
                 app.refresh_archive()
                 if app.cards[0].cget("text")!="1":
