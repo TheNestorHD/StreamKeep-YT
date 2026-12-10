@@ -21,9 +21,11 @@ $env:PYTHONPATH=Join-Path $Root "desktop"
 if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
 & $Py -m compileall -q desktop
 if ($LASTEXITCODE -ne 0) { throw "Syntax check failed" }
+& (Join-Path $PSScriptRoot "smoke-test.ps1") -Executable $Py -Source
 New-Item -ItemType Directory -Force build-work | Out-Null
 & $Py -m PyInstaller --noconfirm --clean --onedir --windowed --name StreamKeep-YT --distpath build-output --workpath build-work --specpath build-work --collect-all customtkinter --hidden-import pystray._win32 --add-data "$ToolsDir;tools" --add-data "$Root\chat-viewer.html;." --add-data "$Root\LICENSE;." "$Root\desktop\app.py"
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
+& (Join-Path $PSScriptRoot "smoke-test.ps1") -Executable (Join-Path $Root "build-output\StreamKeep-YT\StreamKeep-YT.exe")
 & $Py -m pip freeze | Out-File -Encoding utf8 build-output/StreamKeep-YT/build-dependencies.txt
 if (-not $SkipInstaller) {
     & (Join-Path $PSScriptRoot "build-installer.ps1") -IsccPath $IsccPath

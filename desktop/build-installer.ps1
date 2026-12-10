@@ -36,6 +36,7 @@ function Find-Iscc {
     }
     throw "Inno Setup compiler not found. Install Inno Setup 6 or supply -IsccPath 'C:\path\ISCC.exe'. The application build is preserved."
 }
+& (Join-Path $PSScriptRoot "smoke-test.ps1") -Executable (Join-Path $Root "build-output\StreamKeep-YT\StreamKeep-YT.exe")
 $Compiler=Find-Iscc -ExplicitPath $IsccPath
 Write-Host "Inno Setup compiler: $Compiler"
 & $Compiler (Join-Path $PSScriptRoot "installer.iss")

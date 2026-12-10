@@ -5,6 +5,9 @@ import os
 from pathlib import Path
 import queue
 import shutil
+import sys
+import tempfile
+import traceback
 import threading
 import tkinter as tk
 from tkinter import filedialog,messagebox
@@ -21,14 +24,16 @@ ACCENT="#4678d4"
 
 
 class App(ctk.CTk):
-    def __init__(self):
+    def __init__(self, smoke_dir=None):
         super().__init__()
         ctk.set_appearance_mode("dark")
         self.title("StreamKeep YT")
         self.geometry("1060x720")
         self.minsize(860,600)
         self.configure(fg_color=BG)
-        self.cfg=load_settings()
+        self.cfg=load_settings() if smoke_dir is None else dict(
+            channels=["https://www.youtube.com/@StreamKeepSmokeTest"],
+            output=str(smoke_dir),interval=45,min_gb=10,quality="1080",chat=True,autostart=False)
         self.events=queue.Queue()
         self.monitor=None
         self.rows={}
@@ -39,16 +44,17 @@ class App(ctk.CTk):
         self.refresh_rows()
         self.refresh_archive()
         self.after(200,self.tick)
-        self.after(500,self.init_tray)
-        if self.cfg["autostart"] and self.cfg["channels"]:
-            self.after(900,self.start)
+        if smoke_dir is None:
+            self.after(500,self.init_tray)
+            if self.cfg["autostart"] and self.cfg["channels"]:
+                self.after(900,self.start)
 
     def build(self):
         header=ctk.CTkFrame(self,fg_color="transparent")
         header.pack(fill="x",padx=24,pady=(18,12))
         ctk.CTkLabel(header,text="StreamKeep YT",font=("Segoe UI",30,"bold")).pack(side="left")
-        self.state=ctk.CTkLabel(header,text="● DETENIDO",text_color=MUTED,font=("Segoe UI",13,"bold"))
-        self.state.pack(side="right",padx=8)
+        self.monitor_status=ctk.CTkLabel(header,text="● DETENIDO",text_color=MUTED,font=("Segoe UI",13,"bold"))
+        self.monitor_status.pack(side="right",padx=8)
         ctk.CTkButton(header,text="Bandeja",width=100,fg_color=PANEL,command=self.hide).pack(side="right",padx=8)
         stats=ctk.CTkFrame(self,fg_color="transparent")
         stats.pack(fill="x",padx=24,pady=(0,12))
@@ -216,7 +222,7 @@ class App(ctk.CTk):
             m.start()
             self.monitor=m
             self.lock(True)
-            self.state.configure(text="● MONITORIZANDO",text_color="#57d69b")
+            self.monitor_status.configure(text="● MONITORIZANDO",text_color="#57d69b")
             self.log("Monitorización iniciada.")
         except (OSError,RuntimeError) as e:
             messagebox.showerror("No se pudo iniciar",str(e))
@@ -225,7 +231,7 @@ class App(ctk.CTk):
         if self.monitor:
             self.monitor.stop()
             self.stop_btn.configure(state="disabled")
-            self.state.configure(text="● DETENIENDO",text_color="#f0bc64")
+            self.monitor_status.configure(text="● DETENIENDO",text_color="#f0bc64")
 
     def log(self,text):
         self.logbox.configure(state="normal")
@@ -333,7 +339,7 @@ class App(ctk.CTk):
         if self.monitor and not self.monitor.running():
             self.monitor=None
             self.lock(False)
-            self.state.configure(text="● DETENIDO",text_color=MUTED)
+            self.monitor_status.configure(text="● DETENIDO",text_color=MUTED)
             self.refresh_archive()
         if self.closing and not self.monitor:
             self.finish()
@@ -378,5 +384,52 @@ def main():
             k.CloseHandle(handle)
 
 
+def smoke_test(result_path):
+    """Exercise the real Windows GUI mainloop without recording or touching user settings."""
+    app=None
+    result={"ok":False}
+    try:
+        with tempfile.TemporaryDirectory(prefix="streamkeep-smoke-") as folder:
+            app=App(smoke_dir=Path(folder))
+            errors=[]
+            completed=[]
+            def callback_error(exc,value,tb):
+                errors.append("".join(traceback.format_exception(exc,value,tb)))
+                app.quit()
+            app.report_callback_exception=callback_error
+            def verify():
+                if not callable(app.state):
+                    raise RuntimeError("Tk window state() was overwritten")
+                app.state("normal")
+                app.lock(True)
+                app.lock(False)
+                app.monitor_status.configure(text="PRUEBA")
+                app.log("Smoke test")
+                app.refresh_archive()
+                if app.cards[0].cget("text")!="1":
+                    raise RuntimeError("GUI tick did not run")
+                completed.append(True)
+                app.quit()
+            app.after(1200,verify)
+            app.mainloop()
+            if errors:
+                raise RuntimeError("\n".join(errors))
+            if not completed:
+                raise RuntimeError("GUI exited before verification")
+            result={"ok":True,"checks":["mainloop","window state","GUI tick","control states","archive","log"]}
+    except Exception:
+        result={"ok":False,"error":traceback.format_exc()}
+    finally:
+        if app is not None:
+            try:
+                app.destroy()
+            except tk.TclError:
+                pass
+        write_json(Path(result_path),result)
+    return 0 if result["ok"] else 1
+
+
 if __name__=="__main__":
+    if len(sys.argv)==3 and sys.argv[1]=="--smoke-test":
+        sys.exit(smoke_test(sys.argv[2]))
     main()
