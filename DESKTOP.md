@@ -1,0 +1,25 @@
+# StreamKeep YT — Windows desktop preview 0.1.0
+
+Fork of StreamKeep by Nirlicnick (MIT). The original scripts remain untouched; this independent preview replaces PowerShell watchers with Python workers that own their subprocesses. No certificate installation, runtime package installation or global process termination.
+
+## Build (Windows x64)
+Install Python 3.11/3.12 and Inno Setup 6 on the **build machine only**. From the repository root:
+
+    powershell -NoProfile -File desktop/fetch-tools.ps1
+    powershell -NoProfile -File desktop/build.ps1
+
+The first command retrieves external binaries and records release tags and SHA-256 hashes. Specify tags or supply an independently verified tool directory using -ToolsDir. FFmpeg is an LGPL shared build; verify all redistribution obligations and corresponding source before public release. No dependencies are installed at runtime. No certificate or machine-wide policy change is necessary.
+
+Outputs: build-output/StreamKeep-YT/StreamKeep-YT.exe (portable folder, keep _internal together) and out/StreamKeep-YT-0.1.0-Setup.exe (single installer). The GUI and subprocesses are configured to have no console windows. End users need neither Python nor FFmpeg installed separately.
+
+## Usage
+Add a YouTube channel URL or @handle. Choose a folder, resolution, polling interval and reserve space. Click Iniciar monitorización. Minimize to the system tray to continue monitoring. Optional login startup is available in the installer. Archive only content you have permission to record.
+
+Recordings are grouped by channel and immutable video ID; timestamps and title appear in capture.json. Video and chat are separate concurrent yt-dlp processes. Metadata and thumbnails are kept. Open the inherited HTML chat viewer and load the chat JSON/JSON3. It supports manual time alignment, not automatic synchronization. Subtitle conversion/embedding is not included in this preview.
+
+Partial files are preserved and yt-dlp attempts resume if the video is still live. Video and chat completion are separate. Low disk space stops downloads; no files are automatically deleted. DVR limits, removal, missing fragments, connectivity and platform/auth changes can prevent complete captures. A successful exit does not prove every live segment was retained. No access control bypass is implemented.
+
+Config and rotating GUI logs: %LOCALAPPDATA%/StreamKeep-YT. Per-recording logs are beside the video. Closing stops owned processes; minimizing does not. Stop monitoring to change the channel list/settings.
+
+## Validation before release
+Build runs syntax checks and offline unit tests. Still required: clean Windows install/uninstall; tray and startup; authorized live broadcast with DVR and chat; restart and network loss; disk reserve; unrelated yt-dlp process unaffected; long-run memory and disk benchmark; verify playback/chat timing; complete third-party redistribution notices. Future work: subtitle export, independent crash supervisor, automatic video/chat alignment, clip editor and retention policy.

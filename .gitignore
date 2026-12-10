@@ -1,0 +1,7 @@
+.venv-desktop/
+build-tools/
+build-output/
+build-work/
+out/
+__pycache__/
+*.pyc
