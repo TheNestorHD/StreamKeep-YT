@@ -19,10 +19,8 @@ from engine import DATA,BASE,VERSION,Monitor,load_settings,write_json,read_json,
 from updates import check_latest, stage_installer, RELEASES
 from update_session import WindowSnapshot, read_result, acknowledge_result, mark_restored
 
-BG="#10131b"
-PANEL="#1a2230"
-MUTED="#9ba9bc"
-ACCENT="#4678d4"
+from design_tokens import BG, PANEL, CARD, INPUT, STROKE, CONTROL_STROKE, TEXT, MUTED, ACCENT, SUCCESS, WARNING, DANGER, PAGES
+from fluent import Fluent, Navigation
 
 
 class App(ctk.CTk):
@@ -36,8 +34,9 @@ class App(ctk.CTk):
         ctk.set_appearance_mode("dark")
         self.title("StreamKeep YT")
         self.geometry("1060x720")
-        self.minsize(860,600)
+        self.minsize(740,600)
         self.configure(fg_color=BG)
+        self.ui=Fluent(self)
         self.cfg=load_settings() if smoke_dir is None else dict(
             channels=["https://www.youtube.com/@StreamKeepSmokeTest"],
             output=str(smoke_dir),interval=45,min_gb=10,quality="1080",chat=True,autostart=False)
@@ -63,101 +62,145 @@ class App(ctk.CTk):
                 self.after(900,self.start)
 
     def build(self):
-        header=ctk.CTkFrame(self,fg_color="transparent")
-        header.pack(fill="x",padx=24,pady=(18,12))
-        ctk.CTkLabel(header,text="StreamKeep YT",font=("Segoe UI",30,"bold")).pack(side="left")
-        self.monitor_status=ctk.CTkLabel(header,text="● DETENIDO",text_color=MUTED,font=("Segoe UI",13,"bold"))
-        self.monitor_status.pack(side="right",padx=8)
-        ctk.CTkButton(header,text="Bandeja",width=100,fg_color=PANEL,command=self.hide).pack(side="right",padx=8)
-        stats=ctk.CTkFrame(self,fg_color="transparent")
-        stats.pack(fill="x",padx=24,pady=(0,12))
-        self.cards=[]
-        for label in ("CANALES","GRABANDO","DISCO LIBRE"):
-            card=ctk.CTkFrame(stats,fg_color=PANEL,corner_radius=12)
-            card.pack(side="left",fill="x",expand=True,padx=4)
-            ctk.CTkLabel(card,text=label,text_color=MUTED,font=("Segoe UI",11,"bold")).pack(anchor="w",padx=16,pady=(10,0))
-            value=ctk.CTkLabel(card,text="—",font=("Segoe UI",25,"bold"))
-            value.pack(anchor="w",padx=16,pady=(0,10))
-            self.cards.append(value)
-        footer=ctk.CTkFrame(self,fg_color="transparent")
-        footer.pack(side="bottom",fill="x",padx=24,pady=16)
-        self.start_btn=ctk.CTkButton(footer,text="Iniciar monitorización",height=40,width=200,fg_color=ACCENT,command=self.start)
+        ui=self.ui
+        # Keep Windows' real title bar, resize, minimize and maximize controls.
+        header=ctk.CTkFrame(self,fg_color="transparent",corner_radius=0)
+        header.pack(fill="x",padx=20,pady=(14,8))
+        brand=ctk.CTkFrame(header,fg_color="transparent")
+        brand.pack(side="left")
+        ui.label(brand,"StreamKeep YT",size=22,bold=True,display=True).pack(anchor="w")
+        ui.label(brand,"Archivo de transmisiones",muted=True,size=12).pack(anchor="w")
+        ui.button(header,"Bandeja",self.hide,width=88).pack(side="right",padx=(12,0))
+        self.monitor_status=ui.label(header,"● DETENIDO",muted=True,bold=True,size=12)
+        self.monitor_status.pack(side="right")
+
+        footer=ctk.CTkFrame(self,fg_color="transparent",corner_radius=0)
+        footer.pack(side="bottom",fill="x",padx=20,pady=(12,16))
+        self.start_btn=ui.button(footer,"Iniciar monitorización",self.start,role="primary",width=190)
         self.start_btn.pack(side="left")
-        self.stop_btn=ctk.CTkButton(footer,text="Detener",height=40,width=110,fg_color="#a43f49",state="disabled",command=self.stop)
-        self.stop_btn.pack(side="left",padx=10)
-        ctk.CTkButton(footer,text="Abrir carpeta",height=40,fg_color=PANEL,command=self.open_root).pack(side="right")
-        ctk.CTkLabel(footer,text="v"+VERSION,text_color=MUTED).pack(side="right",padx=10)
-        tabs=ctk.CTkTabview(self,fg_color=PANEL,segmented_button_selected_color=ACCENT)
+        self.stop_btn=ui.button(footer,"Detener",self.stop,role="danger",width=90,state="disabled")
+        self.stop_btn.pack(side="left",padx=8)
+        ui.button(footer,"Abrir carpeta",self.open_root,width=110).pack(side="right")
+        ui.label(footer,"v"+VERSION,muted=True,size=12).pack(side="right",padx=12)
+
+        tabs=Navigation(self,ui)
         self.main_tabs=tabs
-        tabs.pack(fill="both",expand=True,padx=24)
-        for name in ("Canales","Grabaciones","Configuración","Registro","Acerca de"):
-            tabs.add(name)
+        tabs.pack(fill="both",expand=True,padx=20,pady=(4,0))
+
         tab=tabs.tab("Canales")
-        ctk.CTkLabel(tab,text="Canales monitorizados",font=("Segoe UI",20,"bold")).pack(anchor="w",padx=12,pady=(10,0))
-        ctk.CTkLabel(tab,text="Añadí un canal; las emisiones se detectan automáticamente.",text_color=MUTED).pack(anchor="w",padx=12,pady=(0,6))
+        ui.heading(tab,"Canales","Monitorizá tus canales y archivá sus emisiones automáticamente.")
+        stats=ctk.CTkFrame(tab,fg_color="transparent")
+        stats.pack(fill="x",padx=16,pady=(0,12))
+        self.cards=[]
+        for index,label in enumerate(("Canales","Grabando","Disco libre")):
+            stats.grid_columnconfigure(index,weight=1,uniform="stats")
+            card=ui.card(stats)
+            card.grid(row=0,column=index,sticky="nsew",padx=(0 if index==0 else 4,0 if index==2 else 4))
+            ui.label(card,label,muted=True,size=12).pack(anchor="w",padx=12,pady=(10,0))
+            value=ui.label(card,"—",size=22,bold=True,display=True)
+            value.pack(anchor="w",padx=12,pady=(0,10))
+            self.cards.append(value)
         bar=ctk.CTkFrame(tab,fg_color="transparent")
-        bar.pack(side="bottom",fill="x",padx=12,pady=10)
-        self.url=ctk.CTkEntry(bar,placeholder_text="@canal o https://www.youtube.com/@canal",height=36)
+        bar.pack(side="bottom",fill="x",padx=16,pady=(8,12))
+        ui.label(bar,"Canal de YouTube",muted=True,size=12).pack(anchor="w")
+        inputs=ctk.CTkFrame(bar,fg_color="transparent")
+        inputs.pack(fill="x")
+        self.url=ui.entry(inputs,placeholder_text="@canal o URL de YouTube")
         self.url.pack(side="left",fill="x",expand=True)
         self.url.bind("<Return>",lambda _:self.add())
-        self.add_btn=ctk.CTkButton(bar,text="+ Añadir canal",height=36,command=self.add)
-        self.add_btn.pack(side="right",padx=(10,0))
-        self.channel_list=ctk.CTkScrollableFrame(tab,fg_color=BG)
-        self.channel_list.pack(fill="both",expand=True,padx=12,pady=5)
+        self.add_btn=ui.button(inputs,"+ Añadir canal",self.add,role="primary",width=120)
+        self.add_btn.pack(side="right",padx=(8,0))
+        self.channel_list=ctk.CTkScrollableFrame(tab,fg_color="transparent",corner_radius=0,
+            scrollbar_button_color=CONTROL_STROKE,scrollbar_button_hover_color=MUTED)
+        self.channel_list.pack(fill="both",expand=True,padx=16,pady=0)
+
         tab=tabs.tab("Grabaciones")
-        ctk.CTkLabel(tab,text="Archivo local",font=("Segoe UI",20,"bold")).pack(anchor="w",padx=12,pady=(10,4))
+        ui.heading(tab,"Grabaciones","Tu biblioteca local de videos y chats archivados.")
         bar=ctk.CTkFrame(tab,fg_color="transparent")
-        bar.pack(side="bottom",fill="x",padx=12,pady=10)
-        ctk.CTkButton(bar,text="Actualizar lista",command=self.refresh_archive).pack(side="left")
-        ctk.CTkButton(bar,text="Visor de chat",command=lambda:webbrowser.open((BASE/"chat-viewer.html").resolve().as_uri())).pack(side="right")
-        self.archive=ctk.CTkScrollableFrame(tab,fg_color=BG)
-        self.archive.pack(fill="both",expand=True,padx=12,pady=5)
-        form=ctk.CTkScrollableFrame(tabs.tab("Configuración"),fg_color="transparent")
-        form.pack(fill="both",expand=True,padx=8,pady=5)
-        form.grid_columnconfigure(1,weight=1)
+        bar.pack(side="bottom",fill="x",padx=16,pady=12)
+        ui.button(bar,"Actualizar lista",self.refresh_archive).pack(side="left")
+        ui.button(bar,"Visor de chat",lambda:webbrowser.open((BASE/"chat-viewer.html").resolve().as_uri())).pack(side="right")
+        self.archive=ctk.CTkScrollableFrame(tab,fg_color="transparent",corner_radius=0,
+            scrollbar_button_color=CONTROL_STROKE,scrollbar_button_hover_color=MUTED)
+        self.archive.pack(fill="both",expand=True,padx=16,pady=0)
+
+        tab=tabs.tab("Configuración")
+        ui.heading(tab,"Configuración","Elegí dónde guardar las grabaciones y cómo monitorizar.")
+        form=ctk.CTkScrollableFrame(tab,fg_color="transparent",corner_radius=0,
+            scrollbar_button_color=CONTROL_STROKE,scrollbar_button_hover_color=MUTED)
+        form.pack(fill="both",expand=True,padx=16,pady=(0,8))
+        storage=ui.card(form)
+        storage.pack(fill="x",pady=(0,8))
+        ui.label(storage,"Grabaciones y almacenamiento",bold=True).pack(anchor="w",padx=14,pady=(10,4))
         self.fields={}
-        for row,(key,label) in enumerate((("output","Carpeta de grabaciones"),("interval","Comprobar cada (segundos)"),("min_gb","Reserva de espacio (GiB)"))):
-            ctk.CTkLabel(form,text=label).grid(row=row,column=0,padx=8,pady=9,sticky="w")
-            e=ctk.CTkEntry(form,height=34)
+        for key,label in (("output","Carpeta de grabaciones"),("interval","Comprobar cada (segundos)"),("min_gb","Reserva de espacio (GiB)")):
+            ui.label(storage,label,muted=True,size=12).pack(anchor="w",padx=14,pady=(6,0))
+            row=ctk.CTkFrame(storage,fg_color="transparent")
+            row.pack(fill="x",padx=14,pady=(0,5))
+            e=ui.entry(row,width=100)
             e.insert(0,str(self.cfg[key]))
-            e.grid(row=row,column=1,sticky="ew",padx=8,pady=9)
+            e.pack(side="left",fill="x" if key=="output" else "none",expand=key=="output")
             self.fields[key]=e
-        self.browse_btn=ctk.CTkButton(form,text="Elegir",width=75,command=self.browse)
-        self.browse_btn.grid(row=0,column=2,padx=8)
-        ctk.CTkLabel(form,text="Calidad máxima").grid(row=3,column=0,padx=8,pady=9,sticky="w")
-        self.quality=ctk.CTkOptionMenu(form,values=["best","2160","1440","1080","720","480"])
+            if key=="output":
+                self.browse_btn=ui.button(row,"Elegir",self.browse,width=75)
+                self.browse_btn.pack(side="right",padx=(8,0))
+        ui.label(storage,"Calidad máxima",muted=True,size=12).pack(anchor="w",padx=14,pady=(6,0))
+        self.quality=ctk.CTkOptionMenu(storage,values=["best","2160","1440","1080","720","480"],
+            fg_color=INPUT,button_color=CARD,button_hover_color="#383838",text_color=TEXT,
+            dropdown_fg_color=CARD,dropdown_hover_color="#383838",dropdown_text_color=TEXT,
+            font=ui.font(),dropdown_font=ui.font(),corner_radius=4,height=34)
         self.quality.set(self.cfg["quality"])
-        self.quality.grid(row=3,column=1,sticky="w",padx=8)
+        self.quality.pack(anchor="w",padx=14,pady=(0,12))
+
+        preferences=ui.card(form)
+        preferences.pack(fill="x",pady=(0,8))
+        ui.label(preferences,"Preferencias",bold=True).pack(anchor="w",padx=14,pady=(10,4))
         self.chat=tk.BooleanVar(value=self.cfg["chat"])
         self.auto=tk.BooleanVar(value=self.cfg["autostart"])
         self.notifications_enabled=tk.BooleanVar(value=self.cfg.get("notifications",True))
-        self.chat_check=ctk.CTkCheckBox(form,text="Archivar el chat",variable=self.chat)
-        self.auto_check=ctk.CTkCheckBox(form,text="Monitorizar automáticamente al abrir",variable=self.auto)
-        self.chat_check.grid(row=4,column=0,columnspan=3,sticky="w",padx=8,pady=9)
-        self.auto_check.grid(row=5,column=0,columnspan=3,sticky="w",padx=8,pady=9)
-        self.notifications_check=ctk.CTkCheckBox(form,text="Avisarme cuando un canal esté en directo",variable=self.notifications_enabled)
-        self.notifications_check.grid(row=6,column=0,columnspan=3,sticky="w",padx=8,pady=9)
-        ctk.CTkButton(form,text="Probar notificación",command=lambda:self.notify_windows("StreamKeep YT","Notificaciones de Windows activas")).grid(row=7,column=0,padx=8,pady=8,sticky="w")
-        ctk.CTkLabel(form,text="Los archivos parciales se conservan; no hay borrado automático.",text_color=MUTED,wraplength=600).grid(row=8,column=0,columnspan=3,sticky="w",padx=8,pady=9)
-        self.save_btn=ctk.CTkButton(form,text="Guardar configuración",command=self.save)
-        self.save_btn.grid(row=9,column=0,padx=8,pady=8,sticky="w")
-        self.logbox=ctk.CTkTextbox(tabs.tab("Registro"),font=("Consolas",11),fg_color=BG,wrap="word")
-        self.logbox.pack(fill="both",expand=True,padx=8,pady=8)
+        self.chat_check=ui.checkbox(preferences,"Archivar el chat",self.chat)
+        self.auto_check=ui.checkbox(preferences,"Monitorizar automáticamente al abrir",self.auto)
+        self.notifications_check=ui.checkbox(preferences,"Avisarme cuando un canal esté en directo",self.notifications_enabled)
+        for widget in (self.chat_check,self.auto_check,self.notifications_check):
+            widget.pack(anchor="w",padx=14,pady=6)
+        ui.button(preferences,"Probar notificación",lambda:self.notify_windows("StreamKeep YT","Notificaciones de Windows activas")).pack(anchor="w",padx=14,pady=(6,12))
+        ui.label(form,"Los archivos parciales se conservan; no hay borrado automático.",muted=True,justify="left",wraplength=460).pack(anchor="w",padx=4,pady=(2,6))
+        self.save_btn=ui.button(tab,"Guardar configuración",self.save,role="primary",width=170)
+        self.save_btn.pack(side="bottom",anchor="w",padx=16,pady=(0,12))
+
+        tab=tabs.tab("Registro")
+        ui.heading(tab,"Registro","Actividad de la aplicación y errores de monitorización.")
+        self.logbox=ctk.CTkTextbox(tab,font=(ui.mono,12),fg_color=INPUT,text_color=TEXT,
+            border_width=1,border_color=STROKE,corner_radius=8,wrap="word",
+            scrollbar_button_color=CONTROL_STROKE,scrollbar_button_hover_color=MUTED)
+        self.logbox.pack(fill="both",expand=True,padx=16,pady=(0,12))
         self.logbox.configure(state="disabled")
-        about=tabs.tab("Acerca de")
-        ctk.CTkLabel(about,text="StreamKeep YT",font=("Segoe UI",24,"bold")).pack(anchor="w",padx=18,pady=(18,4))
-        ctk.CTkLabel(about,text="Versión "+VERSION+" · Licencia MIT",text_color=MUTED).pack(anchor="w",padx=18)
-        ctk.CTkLabel(about,text="Proyecto original: StreamKeep, creado por Nirlicnick.",font=("Segoe UI",15,"bold"),wraplength=650,justify="left").pack(anchor="w",padx=18,pady=(20,4))
-        ctk.CTkLabel(about,text="Gracias por desarrollar la primera versión funcional. Esta edición de escritorio se construye sobre su trabajo.",wraplength=650,justify="left").pack(anchor="w",padx=18,pady=(0,12))
-        ctk.CTkButton(about,text="Repositorio original",command=lambda:webbrowser.open("https://github.com/nirlic/StreamKeep")).pack(anchor="w",padx=18,pady=4)
-        ctk.CTkButton(about,text="Nuestro fork",command=lambda:webbrowser.open("https://github.com/TheNestorHD/StreamKeep-YT")).pack(anchor="w",padx=18,pady=4)
-        self.update_label=ctk.CTkLabel(about,text="Comprobación manual de versiones estables.",text_color=MUTED,wraplength=650,justify="left")
-        self.update_label.pack(anchor="w",padx=18,pady=(20,5))
-        self.update_btn=ctk.CTkButton(about,text="Buscar actualizaciones",command=self.check_updates)
-        self.update_btn.pack(anchor="w",padx=18,pady=4)
-        self.stage_btn=ctk.CTkButton(about,text="Preparar actualización",state="disabled",command=self.stage_update)
-        self.stage_btn.pack(anchor="w",padx=18,pady=4)
-        ctk.CTkButton(about,text="Ver versiones publicadas",command=lambda:webbrowser.open(RELEASES),fg_color=PANEL).pack(anchor="w",padx=18,pady=4)
+
+        tab=tabs.tab("Acerca de")
+        ui.heading(tab,"Acerca de","Información del proyecto y actualizaciones.")
+        about=ctk.CTkScrollableFrame(tab,fg_color="transparent",corner_radius=0,
+            scrollbar_button_color=CONTROL_STROKE,scrollbar_button_hover_color=MUTED)
+        about.pack(fill="both",expand=True,padx=16,pady=(0,12))
+        credits=ui.card(about)
+        credits.pack(fill="x",pady=(0,8))
+        ui.label(credits,"StreamKeep YT",size=20,bold=True,display=True).pack(anchor="w",padx=14,pady=(10,0))
+        ui.label(credits,"Versión "+VERSION+" · Licencia MIT",muted=True).pack(anchor="w",padx=14)
+        ui.label(credits,"Proyecto original: StreamKeep, creado por Nirlicnick.",bold=True,wraplength=460,justify="left").pack(anchor="w",padx=14,pady=(12,4))
+        ui.label(credits,"Gracias por desarrollar la primera versión funcional. Esta edición se construye sobre su trabajo.",muted=True,wraplength=460,justify="left").pack(anchor="w",padx=14,pady=(0,8))
+        links=ctk.CTkFrame(credits,fg_color="transparent")
+        links.pack(fill="x",padx=14,pady=(0,12))
+        ui.button(links,"Repositorio original",lambda:webbrowser.open("https://github.com/nirlic/StreamKeep")).pack(side="left")
+        ui.button(links,"Nuestro fork",lambda:webbrowser.open("https://github.com/TheNestorHD/StreamKeep-YT")).pack(side="left",padx=8)
+        update=ui.card(about)
+        update.pack(fill="x",pady=(0,8))
+        ui.label(update,"Actualizaciones",size=16,bold=True).pack(anchor="w",padx=14,pady=(10,2))
+        self.update_label=ui.label(update,"Comprobación manual de versiones estables.",muted=True,wraplength=460,justify="left")
+        self.update_label.pack(anchor="w",padx=14,pady=(0,8))
+        self.update_btn=ui.button(update,"Buscar actualizaciones",self.check_updates,role="primary")
+        self.update_btn.pack(anchor="w",padx=14,pady=(0,6))
+        self.stage_btn=ui.button(update,"Preparar actualización",self.stage_update,state="disabled")
+        self.stage_btn.pack(anchor="w",padx=14,pady=(0,6))
+        ui.button(update,"Ver versiones publicadas",lambda:webbrowser.open(RELEASES)).pack(anchor="w",padx=14,pady=(0,12))
 
     def notify_windows(self,title,message):
         try:
@@ -255,23 +298,26 @@ class App(ctk.CTk):
             self.notice_showing=False
 
     def refresh_rows(self):
+        ui=self.ui
         for w in self.channel_list.winfo_children():
             w.destroy()
         self.rows.clear()
         if not self.cfg["channels"]:
-            ctk.CTkLabel(self.channel_list,text="Añadí el primer canal abajo.",text_color=MUTED).pack(pady=32)
+            empty=ui.card(self.channel_list)
+            empty.pack(fill="x",pady=4)
+            ui.label(empty,"Todavía no hay canales",size=16,bold=True).pack(pady=(24,4))
+            ui.label(empty,"Añadí el primero para empezar a archivar.",muted=True,wraplength=320).pack(pady=(0,24))
         for url in self.cfg["channels"]:
-            card=ctk.CTkFrame(self.channel_list,fg_color=PANEL)
-            card.pack(fill="x",padx=5,pady=5)
-            left=ctk.CTkFrame(card,fg_color="transparent")
-            left.pack(side="left",fill="both",expand=True,padx=12,pady=8)
-            ctk.CTkLabel(left,text=url.rsplit("/",1)[-1],font=("Segoe UI",15,"bold")).pack(anchor="w")
-            detail=ctk.CTkLabel(left,text=url,text_color=MUTED,wraplength=425,justify="left")
-            detail.pack(anchor="w")
-            remove=ctk.CTkButton(card,text="Quitar",width=70,fg_color="#303a49",command=lambda u=url:self.remove(u))
-            remove.pack(side="right",padx=10)
-            state=ctk.CTkLabel(card,text="DETENIDO",text_color=MUTED,font=("Segoe UI",11,"bold"))
-            state.pack(side="right",padx=8)
+            card=ui.card(self.channel_list)
+            card.pack(fill="x",pady=(0,8))
+            card.grid_columnconfigure(0,weight=1)
+            ui.label(card,url.rsplit("/",1)[-1],size=15,bold=True,wraplength=240,justify="left").grid(row=0,column=0,sticky="w",padx=12,pady=(10,0))
+            detail=ui.label(card,url,muted=True,wraplength=320,justify="left")
+            detail.grid(row=1,column=0,sticky="w",padx=12,pady=(0,10))
+            state=ui.label(card,"DETENIDO",muted=True,size=11,bold=True)
+            state.grid(row=0,column=1,sticky="e",padx=8,pady=(10,0))
+            remove=ui.button(card,"Quitar",lambda u=url:self.remove(u),width=72,height=30)
+            remove.grid(row=1,column=1,sticky="e",padx=8,pady=(4,8))
             self.rows[url]=(state,detail,remove)
 
     def add(self):
@@ -349,7 +395,7 @@ class App(ctk.CTk):
             m.start()
             self.monitor=m
             self.lock(True)
-            self.monitor_status.configure(text="● MONITORIZANDO",text_color="#57d69b")
+            self.monitor_status.configure(text="● MONITORIZANDO",text_color=SUCCESS)
             self.log("Monitorización iniciada.")
         except (OSError,RuntimeError) as e:
             messagebox.showerror("No se pudo iniciar",str(e))
@@ -358,7 +404,7 @@ class App(ctk.CTk):
         if self.monitor:
             self.monitor.stop()
             self.stop_btn.configure(state="disabled")
-            self.monitor_status.configure(text="● DETENIENDO",text_color="#f0bc64")
+            self.monitor_status.configure(text="● DETENIENDO",text_color=WARNING)
 
     def log(self,text):
         self.logbox.configure(state="normal")
@@ -381,16 +427,19 @@ class App(ctk.CTk):
         except OSError:
             pass
         for date,path,m in entries[:250]:
-            card=ctk.CTkFrame(self.archive,fg_color=PANEL)
-            card.pack(fill="x",padx=5,pady=4)
+            card=self.ui.card(self.archive)
+            card.pack(fill="x",pady=(0,8))
             state="Video guardado" if m.get("video_complete") else "Parcial / en curso"
             if m.get("chat_complete"):
                 state+=" · Chat guardado"
-            ctk.CTkLabel(card,text=str(m.get("title",path.parent.name))[:150],wraplength=520,justify="left",font=("Segoe UI",14,"bold")).pack(anchor="w",padx=10,pady=(8,0))
-            ctk.CTkLabel(card,text=date[:10]+" · "+state,text_color=MUTED).pack(anchor="w",padx=10)
-            ctk.CTkButton(card,text="Abrir carpeta",width=100,command=lambda p=path.parent:self.open_path(p)).pack(anchor="e",padx=10,pady=(0,8))
+            self.ui.label(card,str(m.get("title",path.parent.name))[:150],wraplength=460,justify="left",size=15,bold=True).pack(anchor="w",padx=12,pady=(10,0))
+            self.ui.label(card,date[:10]+" · "+state,muted=True).pack(anchor="w",padx=12)
+            self.ui.button(card,"Abrir carpeta",lambda p=path.parent:self.open_path(p),width=110).pack(anchor="e",padx=12,pady=(4,10))
         if not entries:
-            ctk.CTkLabel(self.archive,text="Todavía no hay grabaciones.",text_color=MUTED).pack(pady=30)
+            empty=self.ui.card(self.archive)
+            empty.pack(fill="x",pady=4)
+            self.ui.label(empty,"Todavía no hay grabaciones",size=16,bold=True).pack(pady=(24,4))
+            self.ui.label(empty,"Las emisiones archivadas aparecerán aquí.",muted=True,wraplength=320).pack(pady=(0,24))
 
     def open_path(self,p):
         try:
@@ -448,7 +497,7 @@ class App(ctk.CTk):
                 break
             if item[0]=="status" and item[1] in self.rows:
                 state,detail,_=self.rows[item[1]]
-                color="#fa7b82" if item[2]=="GRABANDO" else "#f0bc64" if item[2] in ("ERROR","REINTENTANDO","DISCO BAJO","INCOMPLETO") else "#57d69b" if item[2]=="ARCHIVADO" else MUTED
+                color=DANGER if item[2]=="GRABANDO" else WARNING if item[2] in ("ERROR","REINTENTANDO","DISCO BAJO","INCOMPLETO") else SUCCESS if item[2]=="ARCHIVADO" else MUTED
                 state.configure(text=item[2],text_color=color)
                 detail.configure(text=item[3] or item[1])
                 if item[2] in ("ARCHIVADO","INCOMPLETO"):
@@ -575,6 +624,16 @@ def smoke_test(result_path):
                     raise RuntimeError("Unexpected smoke-test window snapshot")
                 app.log("Smoke test")
                 app.refresh_archive()
+                for page in PAGES:
+                    app.main_tabs.set(page)
+                    app.update_idletasks()
+                    if app.main_tabs.get()!=page or not app.main_tabs.tab(page).winfo_ismapped():
+                        raise RuntimeError("Navigation failed: "+page)
+                app.main_tabs._apply_layout("compact")
+                app.main_tabs.set("Configuración")
+                app.update_idletasks()
+                app.main_tabs._apply_layout("sidebar")
+                app.main_tabs.set("Canales")
                 if app.cards[0].cget("text")!="1":
                     raise RuntimeError("GUI tick did not run")
                 completed.append(True)
@@ -585,7 +644,7 @@ def smoke_test(result_path):
                 raise RuntimeError("\n".join(errors))
             if not completed:
                 raise RuntimeError("GUI exited before verification")
-            result={"ok":True,"checks":["mainloop","window state","GUI tick","control states","archive","log"]}
+            result={"ok":True,"checks":["mainloop","window state","GUI tick","control states","archive","log","all pages","navigation layouts"]}
     except Exception:
         result={"ok":False,"error":traceback.format_exc()}
     finally:

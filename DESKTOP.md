@@ -31,3 +31,6 @@ See [ROADMAP.md](ROADMAP.md). The About tab credits Nirlicnick and checks stable
 
 ### Update staging
 The About tab can prepare a newer stable release only when its exact installer asset, SHA-256 and byte size are available from GitHub. Preparation is a download and verification, never installation. Files are cached in `%LOCALAPPDATA%/StreamKeep-YT/updates`. The update shutdown gate and restore/notice contract are implemented for the next helper increment. The updater does not launch a setup or restart this preview. No recording, setting or archive is modified by preparing an update. Windows validation of hidden/minimized/maximized restoration and the future install-helper workflow remains required.
+
+### Fluent-inspired dark UI
+The desktop preview now uses the owner's Fluent 2 reference adapted to dark mode, with a responsive sidebar, centralized theme tokens, compact Windows-style controls and grouped settings. Native window controls remain unchanged; solid backgrounds are used instead of simulated transparency. See [DESIGN.md](DESIGN.md). The visual pass requires local Windows validation. GUI smoke tests exercise all pages and both navigation modes, and unit tests check token contrast.

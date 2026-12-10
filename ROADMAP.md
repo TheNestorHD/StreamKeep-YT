@@ -28,3 +28,8 @@ Original functional StreamKeep: **Nirlicnick**, copyright 2025, MIT. Original pr
 5. Website: GitHub Pages, screenshots from the tested app, releases and checksums, clear compatibility matrix, install instructions, privacy, original credits and license.
 
 The update staging and restart-state foundation are implemented; installer execution/relaunch helper, multi-platform recording, cross-platform chat and website remain pending.
+
+## Third increment — Fluent 2 dark UI
+- Centralized dark palette and typography tokens, original Fluent-inspired controls, responsive sidebar/compact navigation, grouped settings, dashboard and archive empty states.
+- No changes to the capture engine, installer execution policy or update-session schema. No new dependencies or imported icon assets.
+- Dark solid material is deliberate; true native Mica/WinUI and full accessibility validation remain future work. See DESIGN.md for tokens and testing.
