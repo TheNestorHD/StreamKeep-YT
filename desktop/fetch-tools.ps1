@@ -36,8 +36,7 @@ try {
     $DenoRelease=$Manifest | Where-Object {$_.repo -eq "denoland/deno"}
     Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/yt-dlp/yt-dlp/$($YtRelease.tag)/LICENSE" -OutFile (Join-Path $Notices "yt-dlp-LICENSE.txt")
     Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/denoland/deno/$($DenoRelease.tag)/LICENSE.md" -OutFile (Join-Path $Notices "deno-LICENSE.txt")
-    $YtNotices=Get-Asset "yt-dlp/yt-dlp" $YtRelease.tag "THIRD_PARTY_LICENSES.txt"
-    Copy-Item $YtNotices (Join-Path $Notices "yt-dlp-THIRD_PARTY_LICENSES.txt") -Force
+    Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/yt-dlp/yt-dlp/$($YtRelease.tag)/THIRD_PARTY_LICENSES.txt" -OutFile (Join-Path $Notices "yt-dlp-THIRD_PARTY_LICENSES.txt")
     $Manifest | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 (Join-Path $Dest "versions.json")
     @"
 Independent binaries:
