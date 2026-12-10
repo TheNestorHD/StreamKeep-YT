@@ -1,0 +1,41 @@
+name: Windows desktop preview
+on:
+  push:
+    branches: [windows-desktop]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/windows-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install Inno Setup when missing
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ([Environment]::GetEnvironmentVariable("ProgramFiles(x86)")) "Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc) -and -not (Get-Command ISCC.exe -ErrorAction SilentlyContinue)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed" }
+          }
+      - name: Download build dependencies
+        shell: pwsh
+        run: ./desktop/fetch-tools.ps1
+      - name: Test and compile
+        shell: pwsh
+        run: ./desktop/build.ps1
+      - name: Verify installer exists
+        shell: pwsh
+        run: |
+          if (-not (Test-Path out/StreamKeep-YT-0.1.0-Setup.exe)) { throw "Missing installer" }
+          Get-FileHash out/StreamKeep-YT-0.1.0-Setup.exe -Algorithm SHA256
+      # Preview build is for verification. Do not distribute bundled binaries
+      # until the third-party license/source audit in DESKTOP.md is complete.
