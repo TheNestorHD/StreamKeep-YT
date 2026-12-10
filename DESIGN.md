@@ -11,7 +11,7 @@ Based on the owner-provided Fluent Design 2 reference (Claude Artisan catalog su
 | Card | #2D2D2D | Settings, channels, archives, statistics |
 | Input | #242424 | Editable controls and log |
 | Stroke | #454545 | Subtle separation |
-| Control stroke | #757575 | Input and button boundaries |
+| Control stroke | #808080 | Input and button boundaries |
 | Text | #F5F5F5 | Primary copy |
 | Muted | #BDBDBD | Secondary copy |
 | Accent | #60CDFF | Primary action, focus, navigation |

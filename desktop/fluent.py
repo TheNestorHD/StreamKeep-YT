@@ -75,7 +75,7 @@ class KeyboardButton(ctk.CTkButton):
     def __init__(self,master,**kw):
         self._normal_border=kw.get("border_color",CONTROL_STROKE)
         super().__init__(master,**kw)
-        tk.Frame.configure(self,takefocus=1)
+        self.tk.call(self._w,"configure","-takefocus",1)
         tk.Misc.bind(self,"<FocusIn>",self._focus_in,add="+")
         tk.Misc.bind(self,"<FocusOut>",self._focus_out,add="+")
         tk.Misc.bind(self,"<Return>",self._activate,add="+")
