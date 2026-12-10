@@ -36,3 +36,6 @@ The update staging and restart-state foundation are implemented; installer execu
 
 ## Archive status correction
 Reconcile saved files and metadata with exact worker activity; update library on start, finalization and exit. Preserve video success independently of chat shutdown. Regression tests included.
+
+## Downloader completion signal
+Use yt-dlp's documented after_move stage as a structured, attempt-local signal; refresh archive independently of chat finalization. Check exact final file, preserve natural process-exit verification and keep the capture gate unchanged. Offline regression tests included; real broadcast validation pending.

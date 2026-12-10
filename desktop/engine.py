@@ -21,6 +21,7 @@ BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
 TOOLS = BASE / "tools"
 LOG = logging.getLogger("streamkeep")
 MEDIA = {".mp4", ".mkv", ".webm", ".ts", ".mov"}
+VIDEO_SAVED_MARKER = "video.saved.jsonl"
 
 
 def normalize_channel(value):
@@ -110,13 +111,15 @@ def video_args(url,target,quality):
         "--retries","10","--fragment-retries","20","--retry-sleep","5",
         "--newline","--progress-delta","5","--windows-filenames","-f",fmt,
         "--merge-output-format","mp4/mkv","--write-info-json","--write-description",
-        "--write-thumbnail","-o",str(target/"recording.%(ext)s"),url]
+        "--write-thumbnail","--no-simulate","--no-quiet",
+        "--print-to-file","after_move:%(filepath)j",str(target/VIDEO_SAVED_MARKER).replace("%","%%"),
+        "-o",str(target).replace("%","%%")+os.sep+"recording.%(ext)s",url]
 
 
 def chat_args(url,target):
     return base_args()+["--live-from-start","--skip-download","--write-subs","--sub-langs","live_chat",
         "--continue","--part","--retries","5","--fragment-retries","10","--no-progress",
-        "-o",str(target/"recording.%(ext)s"),url]
+        "-o",str(target).replace("%","%%")+os.sep+"recording.%(ext)s",url]
 
 
 def spawn(args,**kwargs):
@@ -195,6 +198,30 @@ def final_media(target):
         and p.suffix.lower() in MEDIA and nonempty_file(p)),None)
 
 
+def reported_video(target):
+    """Read yt-dlp's after_move event, only accepting this attempt's final media."""
+    try:
+        with (target/VIDEO_SAVED_MARKER).open("r",encoding="utf-8") as stream:
+            raw=stream.read(65537)
+        if len(raw)>65536:
+            return None
+        for line in reversed(raw.splitlines()):
+            try:
+                value=json.loads(line)
+                if not isinstance(value,str):
+                    continue
+                path=Path(value)
+                if (path.is_absolute() and path.parent.resolve()==target.resolve()
+                        and path.stem=="recording" and path.suffix.lower() in MEDIA
+                        and nonempty_file(path)):
+                    return path
+            except (ValueError,OSError,RuntimeError):
+                continue
+    except (OSError,UnicodeError):
+        pass
+    return None
+
+
 def chat_file(target):
     return next((p for p in target.glob("recording.live_chat.*") if p.suffix.lower()
         in (".json",".json3") and nonempty_file(p)),None)
@@ -218,6 +245,10 @@ def archive_status(target, metadata, phase=None):
     """Distinguish saved files from successful captures without changing metadata."""
     if phase=="recording":
         label,kind="Grabando","active"
+    elif phase=="video_saved":
+        label,kind="Video guardado · finalizando","active"
+    elif phase=="finalizing_chat":
+        label,kind="Video guardado · finalizando chat","active"
     elif phase=="finalizing":
         label,kind="Finalizando","active"
     elif final_media(target):
@@ -383,7 +414,30 @@ class Monitor:
         v=c=None
         chat_code=None
         reason="finished"
+        reported=False
+
+        def report_saved():
+            nonlocal reported
+            if reported:
+                return
+            path=reported_video(target)
+            if path is None:
+                return
+            reported=True
+            metadata["video_saved_reported"]=True
+            metadata["video_saved_utc"]=datetime.now(timezone.utc).isoformat()
+            metadata["video_saved_file"]=path.name
+            try:
+                write_json(statefile,metadata)
+            except OSError:
+                LOG.exception("Could not persist saved-video event")
+            self.set_archive_activity(channel,target,"video_saved")
+            self.status(channel,"FINALIZANDO",title+" (video guardado)")
+            self.note(channel,"yt-dlp confirmó el archivo definitivo: "+path.name)
+
         try:
+            # Do not reuse a stale event from a previous partial attempt.
+            (target/VIDEO_SAVED_MARKER).unlink(missing_ok=True)
             with (target/"video.log").open("ab") as vlog,(target/"chat.log").open("ab") as clog:
                 v=spawn(video_args(url,target,self.cfg["quality"]),stdout=vlog,stderr=subprocess.STDOUT)
                 if self.cfg["chat"] and not chat_file(target):
@@ -392,6 +446,7 @@ class Monitor:
                     chat_code=0
                 retry_chat=0
                 while v.poll() is None:
+                    report_saved()
                     if stop.wait(2):
                         reason="stopped"
                         break
@@ -408,9 +463,12 @@ class Monitor:
                     if retry_chat and time.monotonic()>=retry_chat:
                         c=spawn(chat_args(url,target),stdout=clog,stderr=subprocess.STDOUT)
                         retry_chat=0
-                if reason=="finished" and v.returncode==0 and c is not None:
-                    self.set_archive_activity(channel,target,"finalizing")
-                    self.status(channel,"FINALIZANDO",title)
+                # The process may have finished between polls; consume its event too.
+                report_saved()
+                if reason=="finished" and v.poll()==0 and c is not None:
+                    saved=bool(final_media(target))
+                    self.set_archive_activity(channel,target,"finalizing_chat" if saved else "finalizing")
+                    self.status(channel,"FINALIZANDO",title+" (video guardado; finalizando chat)" if saved else title)
                     end=time.monotonic()+90
                     while c.poll() is None and time.monotonic()<end and not stop.wait(1):
                         if not self.space_ok():
@@ -429,6 +487,13 @@ class Monitor:
                 chat_code=c.poll()
             stop_owned(v)
             stop_owned(c)
+            if v is not None and not reported:
+                # Capture a last event written just before exit/stop.
+                path=reported_video(target)
+                if path is not None:
+                    metadata["video_saved_reported"]=True
+                    metadata["video_saved_utc"]=datetime.now(timezone.utc).isoformat()
+                    metadata["video_saved_file"]=path.name
             metadata["video_complete"]=bool(video_exit_before_stop==0 and final_media(target))
             metadata["chat_complete"]=bool(self.cfg["chat"] and chat_code==0 and chat_file(target))
             metadata["video_exit_code"]=v.returncode if v else None

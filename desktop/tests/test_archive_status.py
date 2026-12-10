@@ -1,9 +1,10 @@
 """Regression tests for saved, active and interrupted archive rows."""
 import tempfile
+import json
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
-from engine import Monitor, archive_status, final_media, video_partial_exists
+from engine import Monitor, archive_status, final_media, video_partial_exists, reported_video, VIDEO_SAVED_MARKER, video_args
 
 
 class ArchiveTests(unittest.TestCase):
@@ -89,3 +90,74 @@ class ArchiveTests(unittest.TestCase):
         self.assertTrue(meta["video_complete"])
         self.assertFalse(meta["chat_complete"])
         self.assertEqual(archive_status(target,meta),("Finalizada · Video guardado","complete"))
+
+
+class DownloadSignalTests(unittest.TestCase):
+    def test_command_has_after_move_hook_and_explicit_download(self):
+        with tempfile.TemporaryDirectory() as d, patch("engine.base_args",return_value=["yt-dlp"]):
+            target=Path(d)/"100% saved"
+            args=video_args("https://www.youtube.com/watch?v=AAAAAAAAAAA",target,"1080")
+            i=args.index("--print-to-file")
+            self.assertEqual(args[i+1],"after_move:%(filepath)j")
+            self.assertEqual(args[i+2],str(target/VIDEO_SAVED_MARKER).replace("%","%%"))
+            self.assertIn("--no-simulate",args)
+
+    def test_after_move_event_validates_exact_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            media=root/"recording.mp4"
+            marker=root/VIDEO_SAVED_MARKER
+            marker.write_text(json.dumps(str(media))+"\n",encoding="utf-8")
+            self.assertIsNone(reported_video(root))
+            media.write_bytes(b"media")
+            self.assertEqual(reported_video(root),media)
+            self.assertEqual(archive_status(root,{},"video_saved"),
+                ("Video guardado · finalizando","active"))
+            self.assertEqual(archive_status(root,{},"finalizing_chat"),
+                ("Video guardado · finalizando chat","active"))
+            marker.write_text('{"not":"a path"}\n',encoding="utf-8")
+            self.assertIsNone(reported_video(root))
+            with tempfile.TemporaryDirectory() as other:
+                outside=Path(other)/"recording.mp4"
+                outside.write_bytes(b"media")
+                marker.write_text(json.dumps(str(outside))+"\n",encoding="utf-8")
+                self.assertIsNone(reported_video(root))
+
+    @patch("engine.stop_owned")
+    @patch("engine.video_args",return_value=["yt-dlp"])
+    @patch("engine.chat_args",return_value=["yt-dlp"])
+    @patch("engine.spawn")
+    def test_event_updates_archive_before_chat_finishes(self,spawn,_chat,_video,_stop):
+        from engine import channel_folder,read_json
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            channel="https://www.youtube.com/@test"
+            target=root/channel_folder(channel)/"AAAAAAAAAAA"
+            observed=[]
+            cfg=dict(channels=[channel],output=d,quality="1080",chat=True,min_gb=1)
+            def emit(event):
+                if event[0]=="archive_changed":
+                    observed.extend(m.archive_activity().values())
+            m=Monitor(cfg,emit)
+            m.space_ok=Mock(return_value=True)
+            video=Mock()
+            video.poll.return_value=0
+            video.returncode=0
+            chat=Mock()
+            chat.poll.return_value=None
+            def make_process(*args,**kwargs):
+                media=target/"recording.mp4"
+                if not media.exists():
+                    media.write_bytes(b"video")
+                    (target/VIDEO_SAVED_MARKER).write_text(json.dumps(str(media))+"\n",encoding="utf-8")
+                    return video
+                m.stop_event.set()
+                return chat
+            spawn.side_effect=make_process
+            m.record(channel,{"id":"AAAAAAAAAAA","title":"Test"})
+            meta=read_json(target/"capture.json",{})
+            self.assertIn("video_saved",observed)
+            self.assertIn("finalizing_chat",observed)
+            self.assertTrue(meta["video_saved_reported"])
+            self.assertTrue(meta["video_complete"])
+            self.assertFalse(meta["chat_complete"])

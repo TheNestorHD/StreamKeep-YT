@@ -497,7 +497,7 @@ class App(ctk.CTk):
                 break
             if item[0]=="status" and item[1] in self.rows:
                 state,detail,_=self.rows[item[1]]
-                color=DANGER if item[2]=="GRABANDO" else WARNING if item[2] in ("ERROR","REINTENTANDO","DISCO BAJO","INCOMPLETO") else SUCCESS if item[2]=="ARCHIVADO" else MUTED
+                color=DANGER if item[2]=="GRABANDO" else WARNING if item[2] in ("ERROR","REINTENTANDO","DISCO BAJO","INCOMPLETO") else SUCCESS if item[2] in ("ARCHIVADO","FINALIZANDO") else MUTED
                 state.configure(text=item[2],text_color=color)
                 detail.configure(text=item[3] or item[1])
             elif item[0]=="archive_changed":
