@@ -3,10 +3,12 @@
 Fork of StreamKeep by Nirlicnick (MIT). The original scripts remain untouched; this independent preview replaces PowerShell watchers with Python workers that own their subprocesses. No certificate installation, runtime package installation or global process termination.
 
 ## Build (Windows x64)
-Install Python 3.11/3.12 and Inno Setup 6 on the **build machine only**. From the repository root:
+Install Python 3.11/3.12 and Inno Setup 6 on the **build machine only**. Double-click **BUILD-WINDOWS.bat** in the repository root. It downloads missing tools, runs offline tests, and compiles the application and installer on your own PC. Run `BUILD-WINDOWS.bat --refresh` to refresh the tool binaries. Script execution policy is set only for the child build PowerShell sessions, not permanently. Alternatively, from PowerShell:
 
-    powershell -NoProfile -File desktop/fetch-tools.ps1
-    powershell -NoProfile -File desktop/build.ps1
+    powershell -NoProfile -ExecutionPolicy Bypass -File desktop/fetch-tools.ps1
+    powershell -NoProfile -ExecutionPolicy Bypass -File desktop/build.ps1
+
+GitHub Actions is not used for this branch.
 
 The first command retrieves external binaries and records release tags and SHA-256 hashes. Specify tags or supply an independently verified tool directory using -ToolsDir. FFmpeg is an LGPL shared build; verify all redistribution obligations and corresponding source before public release. No dependencies are installed at runtime. No certificate or machine-wide policy change is necessary.
 
