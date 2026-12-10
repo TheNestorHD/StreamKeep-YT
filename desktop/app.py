@@ -15,7 +15,7 @@ import webbrowser
 import customtkinter as ctk
 from PIL import Image,ImageDraw
 import pystray
-from engine import DATA,BASE,VERSION,Monitor,load_settings,write_json,read_json,normalize_channel
+from engine import DATA,BASE,VERSION,Monitor,load_settings,write_json,read_json,normalize_channel,archive_status
 from updates import check_latest, stage_installer, RELEASES
 from update_session import WindowSnapshot, read_result, acknowledge_result, mark_restored
 
@@ -417,7 +417,8 @@ class App(ctk.CTk):
     def refresh_archive(self):
         for w in self.archive.winfo_children():
             w.destroy()
-        root=Path(self.cfg["output"])
+        root=Path(self.cfg["output"]).expanduser().resolve()
+        activity=self.monitor.archive_activity() if self.monitor else {}
         entries=[]
         try:
             for path in list(root.glob("*/*/capture.json"))+list(root.glob("*/*/attempt-*/capture.json")):
@@ -429,11 +430,10 @@ class App(ctk.CTk):
         for date,path,m in entries[:250]:
             card=self.ui.card(self.archive)
             card.pack(fill="x",pady=(0,8))
-            state="Video guardado" if m.get("video_complete") else "Parcial / en curso"
-            if m.get("chat_complete"):
-                state+=" · Chat guardado"
+            state,kind=archive_status(path.parent,m,activity.get(path.parent))
+            status_color={"active":DANGER,"complete":SUCCESS,"unverified":WARNING,"warning":WARNING}[kind]
             self.ui.label(card,str(m.get("title",path.parent.name))[:150],wraplength=460,justify="left",size=15,bold=True).pack(anchor="w",padx=12,pady=(10,0))
-            self.ui.label(card,date[:10]+" · "+state,muted=True).pack(anchor="w",padx=12)
+            self.ui.label(card,date[:10]+" · "+state,text_color=status_color,wraplength=460,justify="left").pack(anchor="w",padx=12)
             self.ui.button(card,"Abrir carpeta",lambda p=path.parent:self.open_path(p),width=110).pack(anchor="e",padx=12,pady=(4,10))
         if not entries:
             empty=self.ui.card(self.archive)
@@ -500,8 +500,8 @@ class App(ctk.CTk):
                 color=DANGER if item[2]=="GRABANDO" else WARNING if item[2] in ("ERROR","REINTENTANDO","DISCO BAJO","INCOMPLETO") else SUCCESS if item[2]=="ARCHIVADO" else MUTED
                 state.configure(text=item[2],text_color=color)
                 detail.configure(text=item[3] or item[1])
-                if item[2] in ("ARCHIVADO","INCOMPLETO"):
-                    self.refresh_archive()
+            elif item[0]=="archive_changed":
+                self.refresh_archive()
             elif item[0]=="log":
                 self.log(item[1].rsplit("/",1)[-1]+" · "+item[2])
             elif item[0]=="notify":

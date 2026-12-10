@@ -34,3 +34,6 @@ The About tab can prepare a newer stable release only when its exact installer a
 
 ### Fluent-inspired dark UI
 The desktop preview now uses the owner's Fluent 2 reference adapted to dark mode, with a responsive sidebar, centralized theme tokens, compact Windows-style controls and grouped settings. Native window controls remain unchanged; solid backgrounds are used instead of simulated transparency. See [DESIGN.md](DESIGN.md). The visual pass requires local Windows validation. GUI smoke tests exercise all pages and both navigation modes, and unit tests check token contrast.
+
+### Archive status reconciliation
+Library rows use actual nonempty final media/chat files, capture metadata and the exact active recording path. Old entries with a saved file but no successful completion marker show `Video guardado · captura sin confirmar`; this does not guarantee duration or playability. Inactive fragments show as interrupted. No existing archive files or metadata are modified by displaying their reconciled status. Refresh automatically on capture activity changes. Preserve natural video completion independently of chat shutdown.

@@ -33,3 +33,6 @@ The update staging and restart-state foundation are implemented; installer execu
 - Centralized dark palette and typography tokens, original Fluent-inspired controls, responsive sidebar/compact navigation, grouped settings, dashboard and archive empty states.
 - No changes to the capture engine, installer execution policy or update-session schema. No new dependencies or imported icon assets.
 - Dark solid material is deliberate; true native Mica/WinUI and full accessibility validation remain future work. See DESIGN.md for tokens and testing.
+
+## Archive status correction
+Reconcile saved files and metadata with exact worker activity; update library on start, finalization and exit. Preserve video success independently of chat shutdown. Regression tests included.

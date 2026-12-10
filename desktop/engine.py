@@ -183,14 +183,59 @@ def probe(url,stop):
         stop_owned(p)
 
 
+def nonempty_file(path):
+    try:
+        return path.is_file() and path.stat().st_size > 0
+    except OSError:
+        return False
+
+
 def final_media(target):
     return next((p for p in target.glob("recording.*") if p.stem=="recording"
-        and p.suffix.lower() in MEDIA and p.is_file() and p.stat().st_size>0),None)
+        and p.suffix.lower() in MEDIA and nonempty_file(p)),None)
 
 
 def chat_file(target):
     return next((p for p in target.glob("recording.live_chat.*") if p.suffix.lower()
-        in (".json",".json3") and p.is_file() and p.stat().st_size>0),None)
+        in (".json",".json3") and nonempty_file(p)),None)
+
+
+def video_partial_exists(target):
+    """Exclude temporary chat, metadata and thumbnail files from media state."""
+    extensions=MEDIA | {".m4a",".opus",".aac",".ogg"}
+    for path in target.glob("recording.*"):
+        name=path.name.lower()
+        if "live_chat" in name or not nonempty_file(path):
+            continue
+        if any(name.endswith(ext+".part") or ext+".part-frag" in name for ext in extensions):
+            return True
+        if path.stem.startswith("recording.f") and path.suffix.lower() in extensions:
+            return True
+    return False
+
+
+def archive_status(target, metadata, phase=None):
+    """Distinguish saved files from successful captures without changing metadata."""
+    if phase=="recording":
+        label,kind="Grabando","active"
+    elif phase=="finalizing":
+        label,kind="Finalizando","active"
+    elif final_media(target):
+        if metadata.get("video_complete") is True:
+            label,kind="Finalizada · Video guardado","complete"
+        else:
+            label,kind="Video guardado · captura sin confirmar","unverified"
+    elif metadata.get("video_complete") is True:
+        label,kind="Video no encontrado","warning"
+    elif video_partial_exists(target):
+        label,kind="Interrumpida · archivos parciales","warning"
+    else:
+        label,kind="Sin video guardado","warning"
+    if chat_file(target):
+        label+=" · Chat guardado" if metadata.get("chat_complete") is True else " · Chat disponible"
+    elif metadata.get("chat_complete") is True:
+        label+=" · Chat no encontrado"
+    return label,kind
 
 
 class LiveNotices:
@@ -215,6 +260,8 @@ class Monitor:
         self.capture_gate=CaptureGate(self.cfg['channels'],self.stop_event)
         self.threads=[]
         self.notices=LiveNotices()
+        self._archive_lock=threading.Lock()
+        self._archive_activity={}
         self.root=Path(cfg["output"]).expanduser().resolve()
 
     def start(self):
@@ -239,6 +286,21 @@ class Monitor:
     def note(self,url,message):
         LOG.info("%s | %s",url,message)
         self.emit(("log",url,message))
+
+    def archive_activity(self):
+        with self._archive_lock:
+            return {target:phase for target,phase in self._archive_activity.values()}
+
+    def set_archive_activity(self,channel,target,phase):
+        with self._archive_lock:
+            self._archive_activity[channel]=(target,phase)
+        self.emit(("archive_changed",))
+
+    def clear_archive_activity(self,channel):
+        with self._archive_lock:
+            changed=self._archive_activity.pop(channel,None) is not None
+        if changed:
+            self.emit(("archive_changed",))
 
     def space_ok(self):
         return shutil.disk_usage(self.root).free>=self.cfg["min_gb"]*1024**3
@@ -270,6 +332,7 @@ class Monitor:
                     try:
                         self.record(url,data)
                     finally:
+                        self.clear_archive_activity(url)
                         self.capture_gate.end_capture(url)
                 elif state=="offline":
                     self.status(url,"EN ESPERA","Sin directo activo")
@@ -312,7 +375,9 @@ class Monitor:
             started_utc=previous.get("started_utc") or datetime.now(timezone.utc).isoformat(),
             broadcast_timestamp=info.get("release_timestamp") or info.get("timestamp"),
             video_complete=False,chat_complete=False,state="recording")
+        self.set_archive_activity(channel,target,"recording")
         write_json(statefile,metadata)
+        self.emit(("archive_changed",))
         self.status(channel,"GRABANDO",title)
         self.note(channel,"Grabando: "+title)
         v=c=None
@@ -344,6 +409,7 @@ class Monitor:
                         c=spawn(chat_args(url,target),stdout=clog,stderr=subprocess.STDOUT)
                         retry_chat=0
                 if reason=="finished" and v.returncode==0 and c is not None:
+                    self.set_archive_activity(channel,target,"finalizing")
                     self.status(channel,"FINALIZANDO",title)
                     end=time.monotonic()+90
                     while c.poll() is None and time.monotonic()<end and not stop.wait(1):
@@ -356,11 +422,18 @@ class Monitor:
             metadata["error"]=str(e)
             raise
         finally:
+            # Observe natural exits before terminating anything. Stopping the
+            # chat must not invalidate an independently completed video.
+            video_exit_before_stop=v.poll() if v is not None else None
+            if c is not None:
+                chat_code=c.poll()
             stop_owned(v)
             stop_owned(c)
-            metadata["video_complete"]=bool(reason=="finished" and v is not None and v.returncode==0 and final_media(target))
+            metadata["video_complete"]=bool(video_exit_before_stop==0 and final_media(target))
             metadata["chat_complete"]=bool(self.cfg["chat"] and chat_code==0 and chat_file(target))
             metadata["video_exit_code"]=v.returncode if v else None
+            metadata["video_natural_exit_code"]=video_exit_before_stop
+            metadata["stop_reason"]=reason
             metadata["chat_exit_code"]=chat_code
             metadata["state"]="complete" if metadata["video_complete"] else reason if reason!="finished" else "incomplete"
             metadata["finished_utc"]=datetime.now(timezone.utc).isoformat()
@@ -369,6 +442,9 @@ class Monitor:
                 warning=" (chat incompleto)" if self.cfg["chat"] and not metadata["chat_complete"] else ""
                 self.note(channel,"Video guardado"+warning+": "+str(target))
                 self.status(channel,"ARCHIVADO",title+warning)
+            elif final_media(target):
+                self.note(channel,"Video guardado; captura sin confirmar: "+str(target))
+                self.status(channel,"INCOMPLETO",title+" (video guardado)")
             else:
                 self.note(channel,"Interrumpido; parciales conservados: "+str(target))
                 self.status(channel,"INCOMPLETO",title)
