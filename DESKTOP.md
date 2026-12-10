@@ -25,3 +25,6 @@ Config and rotating GUI logs: %LOCALAPPDATA%/StreamKeep-YT. Per-recording logs a
 
 ## Validation before release
 Build runs syntax checks, offline unit tests, and real GUI startup smoke tests on Windows (source and packaged executable). Installer-only builds also test the executable first. Smoke tests use an isolated configuration without recording or contacting YouTube; a failure or timeout blocks the installer. Still required: clean Windows install/uninstall; tray and startup; authorized live broadcast with DVR and chat; restart and network loss; disk reserve; unrelated yt-dlp process unaffected; long-run memory and disk benchmark; verify playback/chat timing; complete third-party redistribution notices. Future work: subtitle export, independent crash supervisor, automatic video/chat alignment, clip editor and retention policy.
+
+## Development
+See [ROADMAP.md](ROADMAP.md). The About tab credits Nirlicnick and checks stable releases manually; it never installs or restarts. Windows notifications use the existing system-tray backend and can be tested in Settings. They are deduplicated by channel/video during one monitoring session; Windows may suppress them according to its notification settings.

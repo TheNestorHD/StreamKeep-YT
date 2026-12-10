@@ -60,7 +60,7 @@ def read_json(path,default):
 
 def load_settings():
     cfg=dict(channels=[],output=str(Path.home()/"Videos"/"StreamKeep-YT"),
-             interval=45,min_gb=10,quality="1080",chat=True,autostart=True)
+             interval=45,min_gb=10,quality="1080",chat=True,autostart=True,notifications=True)
     raw=read_json(DATA/"settings.json",{})
     cfg.update({k:v for k,v in raw.items() if k in cfg})
     channels=[]
@@ -81,7 +81,7 @@ def load_settings():
         cfg["quality"]="1080"
     if not isinstance(cfg["output"],str) or not cfg["output"].strip():
         cfg["output"]=str(Path.home()/"Videos"/"StreamKeep-YT")
-    for key in ("chat","autostart"):
+    for key in ("chat","autostart","notifications"):
         if not isinstance(cfg[key],bool):
             cfg[key]=True
     return cfg
@@ -192,12 +192,27 @@ def chat_file(target):
         in (".json",".json3") and p.is_file() and p.stat().st_size>0),None)
 
 
+class LiveNotices:
+    """One live alert per channel/video within a monitoring session."""
+    def __init__(self):
+        self.last = {}
+        self.lock = threading.Lock()
+
+    def first(self, channel, video_id):
+        with self.lock:
+            if self.last.get(channel) == video_id:
+                return False
+            self.last[channel] = video_id
+            return True
+
+
 class Monitor:
     def __init__(self,cfg,emit):
         self.cfg=dict(cfg,channels=list(cfg["channels"]))
         self.emit=emit
         self.stop_event=threading.Event()
         self.threads=[]
+        self.notices=LiveNotices()
         self.root=Path(cfg["output"]).expanduser().resolve()
 
     def start(self):
@@ -230,15 +245,21 @@ class Monitor:
         stop=self.stop_event
         while not stop.is_set():
             try:
-                if not self.space_ok():
-                    self.status(url,"DISCO BAJO","Liberá espacio; no se borra nada.")
-                    stop.wait(30)
-                    continue
                 self.status(url,"COMPROBANDO")
                 state,data=probe(url+"/live",stop)
                 if stop.is_set():
                     break
                 if state=="live":
+                    if self.notices.first(url,data["id"]):
+                        title=data.get("title") or data["id"]
+                        name=data.get("channel") or data.get("uploader") or url.rsplit("/",1)[-1]
+                        self.note(url,"Directo detectado: "+title)
+                        if self.cfg.get("notifications",True):
+                            self.emit(("notify",str(name)+" está en directo",str(title)))
+                    if not self.space_ok():
+                        self.status(url,"DISCO BAJO","Directo detectado, pero falta espacio.")
+                        stop.wait(30)
+                        continue
                     self.record(url,data)
                 elif state=="offline":
                     self.status(url,"EN ESPERA","Sin directo activo")

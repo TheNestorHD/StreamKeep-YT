@@ -16,6 +16,7 @@ import customtkinter as ctk
 from PIL import Image,ImageDraw
 import pystray
 from engine import DATA,BASE,VERSION,Monitor,load_settings,write_json,read_json,normalize_channel
+from updates import check_latest, RELEASES
 
 BG="#10131b"
 PANEL="#1a2230"
@@ -39,6 +40,7 @@ class App(ctk.CTk):
         self.rows={}
         self.closing=False
         self.tray=None
+        self.update_pending=False
         self.protocol("WM_DELETE_WINDOW",self.close_prompt)
         self.build()
         self.refresh_rows()
@@ -76,7 +78,7 @@ class App(ctk.CTk):
         ctk.CTkLabel(footer,text="v"+VERSION,text_color=MUTED).pack(side="right",padx=10)
         tabs=ctk.CTkTabview(self,fg_color=PANEL,segmented_button_selected_color=ACCENT)
         tabs.pack(fill="both",expand=True,padx=24)
-        for name in ("Canales","Grabaciones","Configuración","Registro"):
+        for name in ("Canales","Grabaciones","Configuración","Registro","Acerca de"):
             tabs.add(name)
         tab=tabs.tab("Canales")
         ctk.CTkLabel(tab,text="Canales monitorizados",font=("Segoe UI",20,"bold")).pack(anchor="w",padx=12,pady=(10,0))
@@ -116,16 +118,57 @@ class App(ctk.CTk):
         self.quality.grid(row=3,column=1,sticky="w",padx=8)
         self.chat=tk.BooleanVar(value=self.cfg["chat"])
         self.auto=tk.BooleanVar(value=self.cfg["autostart"])
+        self.notifications_enabled=tk.BooleanVar(value=self.cfg.get("notifications",True))
         self.chat_check=ctk.CTkCheckBox(form,text="Archivar el chat",variable=self.chat)
         self.auto_check=ctk.CTkCheckBox(form,text="Monitorizar automáticamente al abrir",variable=self.auto)
         self.chat_check.grid(row=4,column=0,columnspan=3,sticky="w",padx=8,pady=9)
         self.auto_check.grid(row=5,column=0,columnspan=3,sticky="w",padx=8,pady=9)
-        ctk.CTkLabel(form,text="Los archivos parciales se conservan; no hay borrado automático.",text_color=MUTED,wraplength=600).grid(row=6,column=0,columnspan=3,sticky="w",padx=8,pady=9)
+        self.notifications_check=ctk.CTkCheckBox(form,text="Avisarme cuando un canal esté en directo",variable=self.notifications_enabled)
+        self.notifications_check.grid(row=6,column=0,columnspan=3,sticky="w",padx=8,pady=9)
+        ctk.CTkButton(form,text="Probar notificación",command=lambda:self.notify_windows("StreamKeep YT","Notificaciones de Windows activas")).grid(row=7,column=0,padx=8,pady=8,sticky="w")
+        ctk.CTkLabel(form,text="Los archivos parciales se conservan; no hay borrado automático.",text_color=MUTED,wraplength=600).grid(row=8,column=0,columnspan=3,sticky="w",padx=8,pady=9)
         self.save_btn=ctk.CTkButton(form,text="Guardar configuración",command=self.save)
-        self.save_btn.grid(row=7,column=0,padx=8,pady=8,sticky="w")
+        self.save_btn.grid(row=9,column=0,padx=8,pady=8,sticky="w")
         self.logbox=ctk.CTkTextbox(tabs.tab("Registro"),font=("Consolas",11),fg_color=BG,wrap="word")
         self.logbox.pack(fill="both",expand=True,padx=8,pady=8)
         self.logbox.configure(state="disabled")
+        about=tabs.tab("Acerca de")
+        ctk.CTkLabel(about,text="StreamKeep YT",font=("Segoe UI",24,"bold")).pack(anchor="w",padx=18,pady=(18,4))
+        ctk.CTkLabel(about,text="Versión "+VERSION+" · Licencia MIT",text_color=MUTED).pack(anchor="w",padx=18)
+        ctk.CTkLabel(about,text="Proyecto original: StreamKeep, creado por Nirlicnick.",font=("Segoe UI",15,"bold"),wraplength=650,justify="left").pack(anchor="w",padx=18,pady=(20,4))
+        ctk.CTkLabel(about,text="Gracias por desarrollar la primera versión funcional. Esta edición de escritorio se construye sobre su trabajo.",wraplength=650,justify="left").pack(anchor="w",padx=18,pady=(0,12))
+        ctk.CTkButton(about,text="Repositorio original",command=lambda:webbrowser.open("https://github.com/nirlic/StreamKeep")).pack(anchor="w",padx=18,pady=4)
+        ctk.CTkButton(about,text="Nuestro fork",command=lambda:webbrowser.open("https://github.com/TheNestorHD/StreamKeep-YT")).pack(anchor="w",padx=18,pady=4)
+        self.update_label=ctk.CTkLabel(about,text="Comprobación manual de versiones estables.",text_color=MUTED,wraplength=650,justify="left")
+        self.update_label.pack(anchor="w",padx=18,pady=(20,5))
+        self.update_btn=ctk.CTkButton(about,text="Buscar actualizaciones",command=self.check_updates)
+        self.update_btn.pack(anchor="w",padx=18,pady=4)
+        ctk.CTkButton(about,text="Ver versiones publicadas",command=lambda:webbrowser.open(RELEASES),fg_color=PANEL).pack(anchor="w",padx=18,pady=4)
+
+    def notify_windows(self,title,message):
+        try:
+            if self.tray and self.tray.visible and self.tray.HAS_NOTIFICATION:
+                self.tray.notify(message[:200],title[:60])
+            else:
+                self.log("Notificación no disponible: "+title+" · "+message)
+        except Exception:
+            logging.exception("Notification failed")
+            self.log("No se pudo mostrar la notificación: "+title)
+
+    def check_updates(self):
+        if self.update_pending:
+            return
+        self.update_pending=True
+        self.update_btn.configure(state="disabled")
+        self.update_label.configure(text="Buscando versiones estables…")
+        def worker():
+            try:
+                result=check_latest(VERSION)
+                self.events.put(("update_result",result,None))
+            except Exception as exc:
+                logging.exception("Update check failed")
+                self.events.put(("update_result",None,str(exc)))
+        threading.Thread(target=worker,daemon=True).start()
 
     def refresh_rows(self):
         for w in self.channel_list.winfo_children():
@@ -191,7 +234,7 @@ class App(ctk.CTk):
             output=Path(output).expanduser().resolve()
             output.mkdir(parents=True,exist_ok=True)
             self.persist(dict(self.cfg,output=str(output),interval=interval,min_gb=reserve,
-                quality=self.quality.get(),chat=self.chat.get(),autostart=self.auto.get()))
+                quality=self.quality.get(),chat=self.chat.get(),autostart=self.auto.get(),notifications=self.notifications_enabled.get()))
             if not silent:
                 self.log("Configuración guardada.")
                 self.refresh_archive()
@@ -202,7 +245,7 @@ class App(ctk.CTk):
 
     def lock(self,active):
         mode="disabled" if active else "normal"
-        for widget in [self.url,self.add_btn,self.browse_btn,self.quality,self.chat_check,self.auto_check,self.save_btn,*self.fields.values()]:
+        for widget in [self.url,self.add_btn,self.browse_btn,self.quality,self.chat_check,self.auto_check,self.notifications_check,self.save_btn,*self.fields.values()]:
             widget.configure(state=mode)
         for _,_,remove in self.rows.values():
             remove.configure(state=mode)
@@ -328,6 +371,22 @@ class App(ctk.CTk):
                     self.refresh_archive()
             elif item[0]=="log":
                 self.log(item[1].rsplit("/",1)[-1]+" · "+item[2])
+            elif item[0]=="notify":
+                self.notify_windows(item[1],item[2])
+            elif item[0]=="update_result":
+                self.update_pending=False
+                self.update_btn.configure(state="normal")
+                result,error=item[1],item[2]
+                if error:
+                    self.update_label.configure(text="No se pudo consultar GitHub. Intentá nuevamente.")
+                    self.log("Actualizaciones: "+error)
+                elif result is None:
+                    self.update_label.configure(text="Todavía no hay una versión estable publicada.")
+                elif result.available:
+                    extra=" · SHA-256 disponible" if result.digest else ""
+                    self.update_label.configure(text="Versión "+result.version+" disponible"+extra+". Instalación manual por ahora.")
+                else:
+                    self.update_label.configure(text="Tenés la última versión estable o una más reciente.")
             elif item[0]=="show":
                 self.deiconify()
                 self.lift()
@@ -404,6 +463,12 @@ def smoke_test(result_path):
                 app.lock(True)
                 app.lock(False)
                 app.monitor_status.configure(text="PRUEBA")
+                if not app.notifications_enabled.get():
+                    raise RuntimeError("Notification default not enabled")
+                app.notifications_check.deselect()
+                app.notifications_check.select()
+                if not callable(app.state):
+                    raise RuntimeError("Window state must remain callable")
                 app.log("Smoke test")
                 app.refresh_archive()
                 if app.cards[0].cget("text")!="1":

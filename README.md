@@ -1,6 +1,8 @@
 # StreamKeep
 ### YouTube Live Stream Auto-Archiver
-**Created by Nirlicnick** · Powered by yt-dlp, ffmpeg, and Python
+**Original functional version created by Nirlicnick** · Powered by yt-dlp, ffmpeg, and Python
+
+This fork's desktop development is in [windows-desktop](https://github.com/TheNestorHD/StreamKeep-YT/tree/windows-desktop). See [DESKTOP.md](DESKTOP.md) and [ROADMAP.md](ROADMAP.md) for the Windows preview. Original project: [Nirlicnick / StreamKeep](https://github.com/nirlic/StreamKeep).
 
 ---
 
